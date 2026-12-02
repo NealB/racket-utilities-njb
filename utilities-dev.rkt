@@ -1,6 +1,8 @@
 #lang curly-fn racket
 (require racket/system racket/match racket/hash racket/generator net/http-client)
-(require racket/struct (for-syntax racket/function) srfi/1 racket/control  (for-syntax racket/syntax) (for-syntax racket/list))
+(require racket/struct (for-syntax racket/function)
+         srfi/1 racket/control  (for-syntax racket/syntax) (for-syntax racket/list)
+         (for-syntax syntax/parse) syntax/parse)
 ;(require "shell-like.rkt")
 ;(require racket/treelist)
 
@@ -56,12 +58,14 @@
 (define (~>fn . args) (apply compose (reverse (map (λ (el)
                                                      (cond
                                                        ((procedure? el) el)
-                                                       ;((output-port? el) #{copy-port (open-input-string* %) el})
                                                        (else (λ _ el))))
                                                    args))))
 
 (define-syntax ~>
-  (syntax-rules (!)
+  (syntax-rules (! !>)
+
+    [(_ arg !> name)
+     (define name ((~> arg)))]
 
     [(_ arg !)
      ((~> arg))]
@@ -115,20 +119,28 @@
        (define name value) ...)]))
 
 
-(define-syntax let**
-  (syntax-rules (_ =>)
+(define-syntax (let** stx)
+  (syntax-parse stx
+   
+    ((_ args ...+ #:def var-name:id)
+     #`(define var-name
+         (let** args ...)))
+         
+    ((_ args ... ((~datum _) value) #:def var-name:id)
+     #`(define var-name
+         (let** args ...)))
+         
+    ;#'(define var-name
+    ;    (let** ((name value) ... (_ value1))))]
+   
+    [(_ ((name:id value:expr) ... ((~datum _) value1:expr)))
+     #'(let* ((name value) ...)
+         value1)]
+   
+    [(_ ((name:id value:expr) ...) body ...)
+     #'(let* ((name value) ...) body ...)]))
 
-    [(_ ((name value) ... (_ value1 => var-name)))
-     (define var-name (let** ((name value) ... (_ value1))))]
-    
-    [(_ ((name value) ... (_ value1)))
-     (let* ((name value) ... ) value1)]
 
-    [(_ arg ((name value) ... (_ value1)))
-     (λ (arg) (let** ((name value) ... (_ value1))))]))
-
-;(define-syntax-rule (printf~ fmt var1)
-;  (begin (printf fmt var1) var1))
 
 (define-syntax printf~
   (syntax-rules ()
@@ -221,6 +233,19 @@
 (define (thapply func . args)
   (thunk (apply func args)))
 
+(define-syntax-rule (define+ name contents ...)
+  (define name (let () contents ...)))
+
+(define-syntax-rule (define-alias target name)
+  (define-syntax name    (make-rename-transformer (syntax target))))
+
+(define-syntax (define-aliases stx)
+  (syntax-parse stx
+    ((_define-aliases (~seq target:id name:id) ...+)
+     #'(begin
+       (define-alias target name) ...))))
+
 (provide dbg-print-name-value dbg-show dbg-apply ~> ~>! ~define~> ~define-fn~> letfine
          import-env substitute s/ switch-trim let**  λ/1 λ/2  eval-string hw li argv when-falsy falsy?
-         curmap curfilter printf~ define-v set-current-command-line-arguments set-- thunky $# thapply ~>fn procedurize)
+         curmap curfilter printf~ define-v set-current-command-line-arguments set-- thunky $# thapply ~>fn procedurize
+         define+ define-alias define-aliases)
